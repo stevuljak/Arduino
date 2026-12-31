@@ -1,6 +1,6 @@
 # Arduino Nano — záznamník teploty a vlhkosti
 
-Měří DHT22 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT22 jsou na **D5**. Pin **D12** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
+Měří DHT22 **každých 5 minut**, do CSV ukládá **hodinový průměr** a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT22 jsou na **D5**. Pin **D12** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
 
 Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
@@ -73,12 +73,12 @@ Předpoklad zapojení: stisk spojí pin se zemí.
 
 Výchozí obrazovka:
 
-1. řádek — teplota, `°C`, šipka, vlhkost, `%` a šipka, například `23.5°C↑ 45.2%↓`. Šipka nahoru znamená nárůst proti předchozímu úspěšnému měření, šipka dolů pokles. Bez předchozího měření nebo při stejné hodnotě je místo šipky mezera. Řádek má nejvýš 16 znaků.
+1. řádek — poslední úspěšné měření, ne hodinový průměr: teplota, `°C`, šipka, vlhkost, `%` a šipka, například `23.5°C↑ 45.2%↓`. Šipka porovnává nejnovější úspěšné měření s nejstarším z posledních 4 úspěšných měření, každé zvlášť pro teplotu a pro vlhkost, na jedno desetinné místo. Nahoru znamená, že nejnovější hodnota je vyšší, dolů že je nižší. Dokud nejsou aspoň 2 úspěšná měření, nebo když jsou nejnovější a nejstarší hodnota stejné, je místo šipky mezera. Do okna 4 patří i ruční měření a měření po startu. Řádek má nejvýš 16 znaků.
 2. řádek — aktuální datum a čas, například `31.12. 16:48:00`
 
 | Tlačítko | Krátký stisk | Dlouhý stisk (~1 s) |
 | --- | --- | --- |
-| **červené D9** | mimo nastavení času změří DHT22, obnoví LCD včetně šipek a při nastaveném čase připíše řádek do CSV; při nastavení času zvýší položku | uloží nastavovaný čas |
+| **červené D9** | mimo nastavení času změří DHT22 a obnoví LCD včetně šipek z posledních 4 měření; do CSV ani do hodinového průměru se ruční měření nezapisuje; při nastavení času zvýší položku | uloží nastavovaný čas |
 | **modré D11** | na chvíli ukáže stav, pak se vrátí výchozí obrazovka | otevře nastavení času |
 
 Stav ukazuje SD OK/NE, RTC OK/NE, počet záznamů nebo chybu. Po asi 3 sekundách se LCD vrátí na výchozí obrazovku.
@@ -104,21 +104,23 @@ datetime,temperature_c,humidity_pct
 2026-12-31 14:00:00,22.0,40.5
 ```
 
-- `datetime` — místní čas z DS1302, `RRRR-MM-DD HH:MM:SS`
-- `temperature_c` — teplota z DHT22 ve stupních Celsia, jedno desetinné místo
-- `humidity_pct` — vlhkost z DHT22 v procentech, jedno desetinné místo
+- `datetime` — začátek průměrované hodiny, `RRRR-MM-DD HH:00:00`. Řádek se zapíše až po skončení této hodiny, ale čas v souboru je hodina, ze které se průměr počítal, ne čas zápisu.
+- `temperature_c` — průměr úspěšných pětiminutových měření teploty v té hodině, jedno desetinné místo
+- `humidity_pct` — průměr úspěšných pětiminutových měření vlhkosti v té hodině, jedno desetinné místo
 
 Existující soubor se stejnou třísloupcovou hlavičkou se nemaže ani nepřejmenovává. Nové řádky se připíšou na konec. Pětisloupcový soubor z verze se dvěma čidly logger nepřepisuje: přejmenujte ho, aby vznikl nový `HUMILOG.CSV`.
 
-Automatický zápis proběhne jednou v každé kalendářní hodině, jakmile logger hodinu uvidí a čas je platný. Po výpadku se doplní jeden záznam za aktuální hodinu; hodiny, kdy byl logger vypnutý, se zpětně nedopočítají.
+DHT22 se čte v každém pětiminutovém úseku hodiny: minuty 0, 5, 10 až 55. Do průměru patří jen úspěšná plánovaná měření. Neúspěšné čtení se přeskočí a do průměru se nepočítá; logger ho zkusí znovu asi za 30 s, dokud úsek neskončí. Když v hodině neuspěje ani jedno plánované měření, řádek se nezapíše. Když logger běží jen část hodiny, průměr je z těch úspěšných plánovaných měření, která v té hodině stihl.
 
-Zápis probíhá automaticky jednou za hodinu. Ruční měření spouští krátký stisk červeného D9 mimo nastavení času. Když čas není nastavený, měření se na LCD ukáže včetně šipek, ale na SD se nezapíše.
+Průměr se zapíše při přechodu do další hodiny. Hodiny, kdy byl logger vypnutý, se zpětně nedopočítají. Po restartu se znovu nezapíše hodina, která už v EEPROM je označená jako zapsaná. Rozpracovaný průměr je jen v paměti, restart ho zahodí.
+
+Ruční měření krátkým červeným D9 obnoví LCD a okno posledních 4 měření pro šipky. Do hodinového průměru ani do CSV se nezapíše. Měření po startu také jen ukáže hodnotu na LCD. Když čas není nastavený, logger dál měří pro LCD, ale na SD nic nezapisuje.
 
 Soubor se jen připojuje. 6 měsíců hodinových záznamů je zhruba 150–200 kB. Starší řádky sketch nemaže. Kartu vytahujte až po odpojení napájení, nebo aspoň mimo okamžik zápisu (vestavěná LED D13 při zápisu krátce blikne).
 
 ## Co sketch hlídá
 
 - bez SD karty dál měří a ukazuje hodnoty, zápis se opakuje každých 30 s
-- chyba DHT22 při startu nebo hodinovém měření: řádek se nezapíše a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Čtení čidla má odstup 2,5 s.
+- chyba DHT22 při startu nebo pětiminutovém měření: úsek se do průměru nezapočítá a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Čtení čidla má odstup 2,5 s.
 - neplatný čas: zápis počká, dokud čas nenastavíte
-- poslední zapsaná hodina je v EEPROM, aby restart ve stejné hodině nezdvojil automatický záznam
+- poslední zapsaná hodina je v EEPROM, aby se stejný hodinový průměr nezapsal dvakrát

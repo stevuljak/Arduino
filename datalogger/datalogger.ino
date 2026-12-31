@@ -8,14 +8,14 @@
   D11 je zároveň MOSI hardwarového SPI. Tlačítko na D11 proto zůstává
   a SD karta jede přes softwarové SPI na D6/D7/D8/D10.
 
-  Vzorkování: jednou za hodinu. CSV na SD, soubor HUMILOG.CSV.
+  Vzorkování: DHT22 každých 5 minut. CSV ukládá hodinový průměr.
   Podrobnosti: README.md a WIRING.md ve stejné složce.
 */
 
 // Softwarové SPI musí být zapnuté před #include <SdFat.h>
 #define SPI_DRIVER_SELECT 2
-
 #include <Arduino.h>
+#include <new>
 #include <math.h>
 #include <Wire.h>
 #include <EEPROM.h>
@@ -42,7 +42,7 @@ static const uint8_t PIN_LED = 13;
 static const uint8_t LCD_ADDR_PRIMARY = 0x27;
 static const uint8_t LCD_ADDR_ALT = 0x3F;
 
-static const char LOG_NAME[] = "HUMILOG.CSV";
+static const char LOG_NAME[] PROGMEM = "HUMILOG.CSV";
 static const uint16_t SAMPLE_PERIOD_NOTE = 4400;  // ~6 mesicu hodinových záznamů
 
 static const unsigned long DEBOUNCE_MS = 35;
@@ -50,6 +50,8 @@ static const unsigned long LONG_PRESS_MS = 900;
 static const unsigned long LCD_REFRESH_MS = 500;
 static const unsigned long DHT_MIN_INTERVAL_MS = 2500;
 static const unsigned long DHT_FAIL_RETRY_MS = 30000;
+static const unsigned long SAMPLE_INTERVAL_MS = 5UL * 60UL * 1000UL;
+static const uint8_t TREND_WINDOW = 4;
 static const unsigned long SD_RETRY_MS = 30000;
 static const unsigned long STATUS_SHOW_MS = 3000;
 
@@ -84,9 +86,8 @@ DHT dht22(PIN_DHT22, DHT22);
 ThreeWire rtcWire(PIN_RTC_DAT, PIN_RTC_CLK, PIN_RTC_RST);  // IO, SCLK, CE
 RtcDS1302<ThreeWire> rtc(rtcWire);
 
-LiquidCrystal_I2C lcd27(LCD_ADDR_PRIMARY, 16, 2);
-LiquidCrystal_I2C lcd3f(LCD_ADDR_ALT, 16, 2);
-LiquidCrystal_I2C *lcd = &lcd27;
+static uint8_t lcdMem[sizeof(LiquidCrystal_I2C)];
+LiquidCrystal_I2C *lcd = nullptr;
 uint8_t lcdAddr = LCD_ADDR_PRIMARY;
 
 SoftSpiDriver<PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_SCK> softSpi;
@@ -112,7 +113,38 @@ float lastTemp = NAN;
 float lastHum = NAN;
 char tempTrend = ' ';
 char humTrend = ' ';
-RtcDateTime lastSampleTime(0);
+int16_t trendTemp[TREND_WINDOW];
+int16_t trendHum[TREND_WINDOW];
+uint8_t trendCount = 0;
+uint8_t trendNext = 0;
+bool hourOpen = false;
+uint16_t accYear = 0;
+uint8_t accMonth = 0;
+uint8_t accDay = 0;
+uint8_t accHour = 0;
+float sumTemp = 0;
+float sumHum = 0;
+uint8_t accCount = 0;
+bool slotKnown = false;
+uint16_t slotYear = 0;
+uint8_t slotMonth = 0;
+uint8_t slotDay = 0;
+uint8_t slotHour = 0;
+uint8_t slotIndex = 0;
+bool slotHaveSuccess = false;
+unsigned long nextNoClockSampleMs = 0;
+struct HourAverage {
+  uint16_t year;
+  int16_t tempTenths;
+  int16_t humTenths;
+  uint8_t month;
+  uint8_t day;
+  uint8_t hour;
+  uint8_t used;
+};
+HourAverage pendingAvg[2] = {{0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0}};
+unsigned long lastAvgWriteFailMs = 0;
+bool avgWriteWaiting = false;
 uint16_t recordCount = 0;
 uint8_t lastError = 0;  // 0 ok, 1 dht, 2 sd, 3 clock
 
@@ -141,13 +173,18 @@ struct PersistState {
 
 // ---------------------------------------------------------------------------
 
+static void logName(char *out, size_t outSize) {
+  strncpy_P(out, LOG_NAME, outSize - 1);
+  out[outSize - 1] = '\0';
+}
+
 static bool i2cPresent(uint8_t addr) {
   Wire.beginTransmission(addr);
   return Wire.endTransmission() == 0;
 }
 
 static uint8_t daysInMonth(uint16_t year, uint8_t month) {
-  static const uint8_t days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  static const uint8_t days[] PROGMEM = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
   if (month < 1 || month > 12) {
     return 31;
   }
@@ -155,7 +192,7 @@ static uint8_t daysInMonth(uint16_t year, uint8_t month) {
     bool leap = ((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0);
     return leap ? 29 : 28;
   }
-  return days[month - 1];
+  return pgm_read_byte(&days[month - 1]);
 }
 
 static void clampSetDay() {
@@ -186,13 +223,6 @@ static void loadPersist(PersistState &st) {
 
 static void savePersist(const PersistState &st) {
   EEPROM.put(EEPROM_ADDR, st);
-}
-
-static bool alreadyLoggedThisHour(const RtcDateTime &now) {
-  PersistState st;
-  loadPersist(st);
-  return st.year == now.Year() && st.month == now.Month() && st.day == now.Day() &&
-         st.hour == now.Hour();
 }
 
 static void markLoggedThisHour(const RtcDateTime &now) {
@@ -255,8 +285,10 @@ static bool ensureLogHeader() {
   if (!sdOk && !mountSd()) {
     return false;
   }
-  if (sd.exists(LOG_NAME)) {
-    File existing = sd.open(LOG_NAME, FILE_READ);
+  char name[12];
+  logName(name, sizeof(name));
+  if (sd.exists(name)) {
+    File existing = sd.open(name, FILE_READ);
     if (!existing) {
       sdOk = false;
       lastError = 2;
@@ -284,7 +316,7 @@ static bool ensureLogHeader() {
     }
     return true;
   }
-  File file = sd.open(LOG_NAME, FILE_WRITE);
+  File file = sd.open(name, FILE_WRITE);
   if (!file) {
     sdOk = false;
     lastError = 2;
@@ -299,7 +331,9 @@ static bool appendLog(const RtcDateTime &dt, float tempC, float humPct) {
   if (!ensureLogHeader()) {
     return false;
   }
-  File file = sd.open(LOG_NAME, FILE_WRITE);
+  char name[12];
+  logName(name, sizeof(name));
+  File file = sd.open(name, FILE_WRITE);
   if (!file) {
     sdOk = false;
     lastError = 2;
@@ -354,6 +388,148 @@ static void noteDhtFailure(bool announce) {
   }
 }
 
+static void rememberTrend(float tempC, float humPct) {
+  trendTemp[trendNext] = (int16_t)lroundf(tempC * 10.0f);
+  trendHum[trendNext] = (int16_t)lroundf(humPct * 10.0f);
+  trendNext = (uint8_t)((trendNext + 1) % TREND_WINDOW);
+  if (trendCount < TREND_WINDOW) {
+    trendCount++;
+  }
+  if (trendCount < 2) {
+    tempTrend = ' ';
+    humTrend = ' ';
+    return;
+  }
+  // Newest successful reading versus the oldest one still in the window of 4.
+  uint8_t newest = (uint8_t)((trendNext + TREND_WINDOW - 1) % TREND_WINDOW);
+  uint8_t oldest = (trendCount < TREND_WINDOW) ? 0 : trendNext;
+  tempTrend = trendMark((float)trendTemp[oldest] / 10.0f, (float)trendTemp[newest] / 10.0f);
+  humTrend = trendMark((float)trendHum[oldest] / 10.0f, (float)trendHum[newest] / 10.0f);
+}
+
+static bool sameHour(uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
+                     const RtcDateTime &dt) {
+  return year == dt.Year() && month == dt.Month() && day == dt.Day() && hour == dt.Hour();
+}
+
+static bool hourAlreadyLogged(uint16_t year, uint8_t month, uint8_t day, uint8_t hour) {
+  PersistState st;
+  loadPersist(st);
+  return st.year == year && st.month == month && st.day == day && st.hour == hour;
+}
+
+static void queueHourAverage() {
+  if (!hourOpen || accCount == 0) {
+    return;
+  }
+  if (hourAlreadyLogged(accYear, accMonth, accDay, accHour)) {
+    return;
+  }
+  for (uint8_t i = 0; i < 2; i++) {
+    if (pendingAvg[i].used && pendingAvg[i].year == accYear && pendingAvg[i].month == accMonth &&
+        pendingAvg[i].day == accDay && pendingAvg[i].hour == accHour) {
+      return;
+    }
+  }
+  for (uint8_t i = 0; i < 2; i++) {
+    if (!pendingAvg[i].used) {
+      pendingAvg[i].used = 1;
+      pendingAvg[i].year = accYear;
+      pendingAvg[i].month = accMonth;
+      pendingAvg[i].day = accDay;
+      pendingAvg[i].hour = accHour;
+      pendingAvg[i].tempTenths = (int16_t)lroundf((sumTemp / (float)accCount) * 10.0f);
+      pendingAvg[i].humTenths = (int16_t)lroundf((sumHum / (float)accCount) * 10.0f);
+      Serial.print(F("Prumer "));
+      Serial.print(accCount);
+      Serial.println(F(" mereni"));
+      return;
+    }
+  }
+  Serial.println(F("SD: prumer se nevejde do fronty"));
+}
+
+static void closeHourIfChanged(const RtcDateTime &now) {
+  if (hourOpen && !sameHour(accYear, accMonth, accDay, accHour, now)) {
+    queueHourAverage();
+    hourOpen = false;
+    accCount = 0;
+    sumTemp = 0;
+    sumHum = 0;
+  }
+  if (!hourOpen) {
+    hourOpen = true;
+    accYear = now.Year();
+    accMonth = now.Month();
+    accDay = now.Day();
+    accHour = now.Hour();
+    accCount = 0;
+    sumTemp = 0;
+    sumHum = 0;
+  }
+}
+
+static void addScheduledReading(float tempC, float humPct) {
+  if (accCount < 12) {
+    sumTemp += tempC;
+    sumHum += humPct;
+    accCount++;
+  }
+}
+
+static bool writeOnePendingAverage() {
+  uint8_t index = 2;
+  for (uint8_t i = 0; i < 2; i++) {
+    if (pendingAvg[i].used) {
+      index = i;
+      break;
+    }
+  }
+  if (index == 2) {
+    return true;
+  }
+  HourAverage &avg = pendingAvg[index];
+  if (hourAlreadyLogged(avg.year, avg.month, avg.day, avg.hour)) {
+    avg.used = 0;
+    return true;
+  }
+  // Timestamp is the averaged hour, at minute 0 and second 0.
+  RtcDateTime stamp(avg.year, avg.month, avg.day, avg.hour, 0, 0);
+  if (!appendLog(stamp, avg.tempTenths / 10.0f, avg.humTenths / 10.0f)) {
+    Serial.println(F("SD: zapis prumeru selhal"));
+    return false;
+  }
+  markLoggedThisHour(stamp);
+  pulseLed();
+  char text[20];
+  formatDateTime(stamp, text, sizeof(text));
+  Serial.print(F("Zapsan prumer "));
+  Serial.print(text);
+  Serial.print(F(" "));
+  Serial.print(avg.tempTenths / 10.0f, 1);
+  Serial.print(F(" C, "));
+  Serial.print(avg.humTenths / 10.0f, 1);
+  Serial.println(F(" %"));
+  avg.used = 0;
+  lastError = 0;
+  return true;
+}
+
+static void maybeWriteAverages() {
+  if (avgWriteWaiting && (millis() - lastAvgWriteFailMs) < SD_RETRY_MS) {
+    return;
+  }
+  for (uint8_t n = 0; n < 2; n++) {
+    if (!writeOnePendingAverage()) {
+      avgWriteWaiting = true;
+      lastAvgWriteFailMs = millis();
+      lcdDirty = true;
+      return;
+    }
+  }
+  avgWriteWaiting = false;
+}
+
 static bool takeSample(bool writeLog, bool announceFailure) {
   float tempC = NAN;
   float humPct = NAN;
@@ -362,21 +538,12 @@ static bool takeSample(bool writeLog, bool announceFailure) {
     return false;
   }
 
-  if (haveReading) {
-    tempTrend = trendMark(lastTemp, tempC);
-    humTrend = trendMark(lastHum, humPct);
-  } else {
-    tempTrend = ' ';
-    humTrend = ' ';
-  }
+  rememberTrend(tempC, humPct);
   lastTemp = tempC;
   lastHum = humPct;
   haveReading = true;
   lastError = 0;
   dhtFailAnnounced = false;
-
-  RtcDateTime now = rtc.GetDateTime();
-  lastSampleTime = now;
 
   Serial.print(F("DHT22 "));
   Serial.print(tempC, 1);
@@ -384,28 +551,8 @@ static bool takeSample(bool writeLog, bool announceFailure) {
   Serial.print(humPct, 1);
   Serial.println(F(" %"));
 
-  if (writeLog) {
-    if (!clockLooksSet(now)) {
-      lastError = 3;
-      clockOk = false;
-      lcdDirty = true;
-      Serial.println(F("RTC: nejdriv nastavte cas"));
-      return false;
-    }
-    if (!appendLog(now, tempC, humPct)) {
-      lcdDirty = true;
-      Serial.println(F("SD: zapis selhal"));
-      return false;
-    }
-    if (!alreadyLoggedThisHour(now)) {
-      markLoggedThisHour(now);
-    }
-    pulseLed();
-    char stamp[20];
-    formatDateTime(now, stamp, sizeof(stamp));
-    Serial.print(F("Zapsano "));
-    Serial.println(stamp);
-  }
+  // CSV is written only as an hourly average, never from one reading.
+  (void)writeLog;
 
   lcdDirty = true;
   return true;
@@ -678,39 +825,55 @@ static void handleButtons() {
     lcdLineF(0, F("MERIM..."));
     lcdLineF(1, F(""));
     dhtFailAnnounced = false;
-    clockOk = clockLooksSet(rtc.GetDateTime());
-    // Reading and trend arrows update even when the clock is unset.
-    // takeSample writes the CSV row only when the clock is set.
-    if (!takeSample(clockOk, true)) {
-      if (lastError == 1) {
-        autoDhtWaiting = true;
-        lastAutoDhtFailMs = millis();
-      }
-    } else {
-      autoDhtWaiting = false;
-    }
+    // Manual reading updates the LCD and the 4-sample trend only.
+    // It is not added to the hourly average and does not write CSV.
+    takeSample(false, true);
     lcdDirty = true;
   }
 }
 
-static void maybeHourlySample() {
+static bool currentSlotChanged(const RtcDateTime &now) {
+  uint8_t index = (uint8_t)(now.Minute() / 5);
+  return !slotKnown || slotYear != now.Year() || slotMonth != now.Month() ||
+         slotDay != now.Day() || slotHour != now.Hour() || slotIndex != index;
+}
+
+static void rememberSlot(const RtcDateTime &now) {
+  slotKnown = true;
+  slotYear = now.Year();
+  slotMonth = now.Month();
+  slotDay = now.Day();
+  slotHour = now.Hour();
+  slotIndex = (uint8_t)(now.Minute() / 5);
+}
+
+static void maybeFiveMinuteSample() {
   if (settingTime) {
     return;
   }
+
   RtcDateTime now = rtc.GetDateTime();
   clockOk = clockLooksSet(now);
-  if (!clockOk) {
-    lastError = 3;
+
+  if (clockOk) {
+    closeHourIfChanged(now);
+    maybeWriteAverages();
+    if (currentSlotChanged(now)) {
+      rememberSlot(now);
+      slotHaveSuccess = false;
+      autoDhtWaiting = false;
+    }
+    if (slotHaveSuccess) {
+      return;
+    }
+  } else if (nextNoClockSampleMs != 0 && (long)(millis() - nextNoClockSampleMs) < 0) {
     return;
   }
-  if (alreadyLoggedThisHour(now)) {
-    autoDhtWaiting = false;
-    return;
-  }
+
   if (autoDhtWaiting && (millis() - lastAutoDhtFailMs) < DHT_FAIL_RETRY_MS) {
     return;
   }
-  if (!takeSample(true, true)) {
+  if (!takeSample(false, true)) {
     if (lastError == 1) {
       autoDhtWaiting = true;
       lastAutoDhtFailMs = millis();
@@ -718,6 +881,12 @@ static void maybeHourlySample() {
     return;
   }
   autoDhtWaiting = false;
+  if (clockOk) {
+    addScheduledReading(lastTemp, lastHum);
+    slotHaveSuccess = true;
+  } else {
+    nextNoClockSampleMs = millis() + SAMPLE_INTERVAL_MS;
+  }
 }
 
 void setup() {
@@ -734,16 +903,14 @@ void setup() {
 
   Wire.begin();
   if (i2cPresent(LCD_ADDR_PRIMARY)) {
-    lcd = &lcd27;
     lcdAddr = LCD_ADDR_PRIMARY;
   } else if (i2cPresent(LCD_ADDR_ALT)) {
-    lcd = &lcd3f;
     lcdAddr = LCD_ADDR_ALT;
   } else {
-    lcd = &lcd27;
     lcdAddr = LCD_ADDR_PRIMARY;
     Serial.println(F("LCD: 0x27 ani 0x3F neodpovida"));
   }
+  lcd = new (lcdMem) LiquidCrystal_I2C(lcdAddr, 16, 2);
   lcd->init();
   lcd->backlight();
   // Standard HD44780 ROM has no up/down arrows.
@@ -778,6 +945,8 @@ void setup() {
   if (!takeSample(false, true)) {
     autoDhtWaiting = true;
     lastAutoDhtFailMs = millis();
+  } else if (!clockOk) {
+    nextNoClockSampleMs = millis() + SAMPLE_INTERVAL_MS;
   }
   lcdDirty = true;
 }
@@ -798,6 +967,6 @@ void loop() {
     }
   }
 
-  maybeHourlySample();
+  maybeFiveMinuteSample();
   refreshLcd(false);
 }
