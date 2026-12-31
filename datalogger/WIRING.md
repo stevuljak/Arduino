@@ -14,7 +14,7 @@ Společná zem (GND) musí být propojená u všech modulů. Napájení desky: U
 | LCD 1602 I2C | SCL | A5 | I2C hodiny |
 | DHT22 | GND | GND | |
 | DHT22 | VCC | 5V | DHT22 umí 3,3–5,5 V |
-| DHT22 | DATA | D5 | |
+| DHT22 | DATA | D12 | D5 zůstává volný |
 | DS1302 | GND | GND | |
 | DS1302 | VCC | 5V | většina modulů 2,0–5,5 V |
 | DS1302 | CLK (SCLK) | D2 | |
@@ -30,7 +30,7 @@ Společná zem (GND) musí být propojená u všech modulů. Napájení desky: U
 | Modré tlačítko | jeden kontakt | D11 | druhý kontakt na GND |
 | Nano | LED | D13 | vestavěná LED, krátce blikne po zápisu |
 
-Nepoužité piny: D0, D1 (sériová linka USB), D12, A0–A3, A6, A7.
+Nepoužité piny: D0, D1 (sériová linka USB), D5, A0–A3, A6, A7.
 
 ## Tlačítka
 
@@ -51,6 +51,8 @@ Běžný převodník PCF8574:
 Sketch při startu zkusí 0x27 a potom 0x3F. Na LCD se krátce ukáže nalezená adresa. Kontrast se nastavuje trimrem na převodníku.
 
 ## DHT22
+
+Data DHT22 jsou na **D12**. Pin **D5** zůstává volný.
 
 - Modul se třemi piny (VCC, DATA, GND) má pull-up obvykle už na desce.
 - Samotné čidlo DHT22 potřebuje mezi DATA a VCC odpor **4,7–10 kΩ**. Bez něj čtení často selže.

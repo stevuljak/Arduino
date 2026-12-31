@@ -1,6 +1,6 @@
 # Arduino Nano — záznamník teploty a vlhkosti
 
-Měří DHT22 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Dvě tlačítka: červené D9 a modré D11.
+Měří DHT22 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT22 jsou na **D12**. Pin **D5** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
 
 Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
@@ -55,7 +55,7 @@ arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old datalogger
 
 ## První spuštění
 
-1. Zapojte moduly podle WIRING.md, vložte SD kartu FAT16/FAT32.
+1. Zapojte moduly podle WIRING.md. Data DHT22 patří na D12, pin D5 nechte volný. Vložte SD kartu FAT16/FAT32.
 2. Nahrajte sketch.
 3. Na LCD se ukáže `DATALOGGER` a adresa LCD (`0x27` nebo `0x3F`).
 4. Když čas není nastavený, na obrazovce stavu je `nastav cas`. Bez platného času se na SD nic nezapisuje.

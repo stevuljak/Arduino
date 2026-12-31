@@ -26,7 +26,7 @@
 // --- piny ---
 static const uint8_t PIN_BTN_A = 9;    // dalsi obrazovka / +1 pri nastaveni casu
 static const uint8_t PIN_BTN_B = 11;   // akce / dalsi polozka pri nastaveni casu
-static const uint8_t PIN_DHT = 5;
+static const uint8_t PIN_DHT = 12;
 static const uint8_t PIN_RTC_DAT = 3;  // DS1302 DAT / IO
 static const uint8_t PIN_RTC_CLK = 2;  // DS1302 CLK / SCLK
 static const uint8_t PIN_RTC_RST = 4;  // DS1302 RST / CE
