@@ -1,12 +1,12 @@
 # Arduino Nano — záznamník teploty a vlhkosti
 
-Měří DHT11 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT11 jsou na **D12**. Pin **D5** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
+Měří DHT22 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT22 jsou na **D5**. Pin **D12** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
 
 Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
 ## Knihovny
 
-DHT11 čte knihovna **DHT sensor library** od Adafruit (`#include <DHT.h>`). K ní je nutná i **Adafruit Unified Sensor**.
+DHT22 čte knihovna **DHT sensor library** od Adafruit (`#include <DHT.h>`). K ní je nutná i **Adafruit Unified Sensor**.
 
 Nainstalujte přesně tyto dvě knihovny:
 - **DHT sensor library** od Adafruit
@@ -60,7 +60,7 @@ arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old datalogger
 
 ## První spuštění
 
-1. Zapojte moduly podle WIRING.md. Data DHT11 patří na D12, pin D5 nechte volný. Vložte SD kartu FAT16/FAT32. Pokud už existuje `HUMILOG.CSV` s hlavičkou `datetime,temperature_c,humidity_pct`, logger do něj jen připisuje. Přejmenování není potřeba.
+1. Zapojte moduly podle WIRING.md. Data DHT22 patří na D5, pin D12 nechte volný. Vložte SD kartu FAT16/FAT32. Pokud už existuje `HUMILOG.CSV` s hlavičkou `datetime,temperature_c,humidity_pct`, logger do něj jen připisuje. Přejmenování není potřeba. Pokud na kartě zůstal pětisloupcový soubor z verze se dvěma čidly, přejmenujte ho. Do takového souboru se třísloupcové řádky nepřipisují.
 2. Nahrajte sketch.
 3. Na LCD se ukáže `DATALOGGER` a adresa LCD (`0x27` nebo `0x3F`).
 4. Když čas není nastavený, na obrazovce stavu je `nastav cas`. Bez platného času se na SD nic nezapisuje.
@@ -78,7 +78,7 @@ Předpoklad zapojení: stisk spojí pin se zemí.
 
 Obrazovky:
 
-1. **Poslední měření** — teplota a vlhkost z DHT11. Vlhkost je na jedno desetinné místo. Modré D11 změří a zapíše hned.
+1. **Poslední měření** — teplota a vlhkost z DHT22, obojí na jedno desetinné místo. Modré D11 změří a zapíše hned.
 2. **Stav** — SD OK/NE, RTC OK/NE, počet záznamů nebo chyba. Modré D11 znovu připojí SD kartu.
 3. **Čas** — datum a čas z DS1302. Modré D11 otevře nastavení času.
 
@@ -101,10 +101,10 @@ datetime,temperature_c,humidity_pct
 ```
 
 - `datetime` — místní čas z DS1302, `RRRR-MM-DD HH:MM:SS`
-- `temperature_c` — teplota z DHT11 ve stupních Celsia, jedno desetinné místo
-- `humidity_pct` — vlhkost z DHT11 v procentech, jedno desetinné místo
+- `temperature_c` — teplota z DHT22 ve stupních Celsia, jedno desetinné místo
+- `humidity_pct` — vlhkost z DHT22 v procentech, jedno desetinné místo
 
-Existující soubor se stejnou hlavičkou se nemaže ani nepřejmenovává. Nové řádky se připíšou na konec.
+Existující soubor se stejnou třísloupcovou hlavičkou se nemaže ani nepřejmenovává. Nové řádky se připíšou na konec. Pětisloupcový soubor z verze se dvěma čidly logger nepřepisuje: přejmenujte ho, aby vznikl nový `HUMILOG.CSV`.
 
 Automatický zápis proběhne jednou v každé kalendářní hodině, jakmile logger hodinu uvidí a čas je platný. Po výpadku se doplní jeden záznam za aktuální hodinu; hodiny, kdy byl logger vypnutý, se zpětně nedopočítají.
 
@@ -115,6 +115,6 @@ Soubor se jen připojuje. 6 měsíců hodinových záznamů je zhruba 150–200 
 ## Co sketch hlídá
 
 - bez SD karty dál měří a ukazuje hodnoty, zápis se opakuje každých 30 s
-- chyba DHT11 při startu nebo hodinovém měření: řádek se nezapíše a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Modré D11 může měřit hned, s odstupem 2,5 s.
+- chyba DHT22 při startu nebo hodinovém měření: řádek se nezapíše a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Modré D11 může měřit hned, s odstupem 2,5 s.
 - neplatný čas: zápis počká, dokud čas nenastavíte
 - poslední zapsaná hodina je v EEPROM, aby restart ve stejné hodině nezdvojil automatický záznam

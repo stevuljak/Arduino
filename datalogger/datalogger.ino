@@ -2,8 +2,8 @@
   Arduino Nano — záznamník teploty a vlhkosti
 
   Hardware:
-    DHT11 na D12, LCD 1602 I2C (PCF8574), SD SPI, DS1302,
-    tlačítka na D9 a D11. DHT11 cte Adafruit DHT sensor library. D5 je volny.
+    DHT22 na D5, LCD 1602 I2C (PCF8574), SD SPI, DS1302,
+    tlačítka na D9 a D11. DHT22 cte Adafruit DHT sensor library. D12 je volny.
 
   D11 je zároveň MOSI hardwarového SPI. Tlačítko na D11 proto zůstává
   a SD karta jede přes softwarové SPI na D6/D7/D8/D10.
@@ -27,7 +27,7 @@
 // --- piny ---
 static const uint8_t PIN_BTN_A = 9;    // dalsi obrazovka / +1 pri nastaveni casu
 static const uint8_t PIN_BTN_B = 11;   // akce / dalsi polozka pri nastaveni casu
-static const uint8_t PIN_DHT11 = 12;
+static const uint8_t PIN_DHT22 = 5;
 static const uint8_t PIN_RTC_DAT = 3;  // DS1302 DAT / IO
 static const uint8_t PIN_RTC_CLK = 2;  // DS1302 CLK / SCLK
 static const uint8_t PIN_RTC_RST = 4;  // DS1302 RST / CE
@@ -78,7 +78,7 @@ struct Button {
   unsigned long pressedSinceMs;
 };
 
-DHT dht11(PIN_DHT11, DHT11);
+DHT dht22(PIN_DHT22, DHT22);
 ThreeWire rtcWire(PIN_RTC_DAT, PIN_RTC_CLK, PIN_RTC_RST);  // IO, SCLK, CE
 RtcDS1302<ThreeWire> rtc(rtcWire);
 
@@ -117,6 +117,7 @@ unsigned long lastDhtMs = 0;
 unsigned long lastAutoDhtFailMs = 0;
 bool autoDhtWaiting = false;
 bool dhtFailAnnounced = false;
+bool csvRenameAnnounced = false;
 unsigned long lastSdRetryMs = 0;
 unsigned long ledOffMs = 0;
 bool lcdDirty = true;
@@ -250,6 +251,32 @@ static bool ensureLogHeader() {
     return false;
   }
   if (sd.exists(LOG_NAME)) {
+    File existing = sd.open(LOG_NAME, FILE_READ);
+    if (!existing) {
+      sdOk = false;
+      lastError = 2;
+      return false;
+    }
+    char line[48];
+    uint8_t n = 0;
+    while (existing.available() && n < sizeof(line) - 1) {
+      char c = (char)existing.read();
+      if (c == '\n' || c == '\r') {
+        break;
+      }
+      line[n++] = c;
+    }
+    line[n] = '\0';
+    existing.close();
+    // A 5-column file from the two-sensor sketch must be renamed first.
+    if (strcmp(line, "datetime,temperature_c,humidity_pct") != 0) {
+      lastError = 2;
+      if (!csvRenameAnnounced) {
+        Serial.println(F("CSV: prejmenujte HUMILOG.CSV"));
+        csvRenameAnnounced = true;
+      }
+      return false;
+    }
     return true;
   }
   File file = sd.open(LOG_NAME, FILE_WRITE);
@@ -286,12 +313,12 @@ static bool appendLog(const RtcDateTime &dt, float tempC, float humPct) {
 
 static bool readDhtOnce(float &tempC, float &humPct) {
   // Adafruit returns NAN when the read or checksum fails.
-  humPct = dht11.readHumidity();
-  tempC = dht11.readTemperature();
+  humPct = dht22.readHumidity();
+  tempC = dht22.readTemperature();
   if (isnan(humPct) || isnan(tempC)) {
     return false;
   }
-  if (humPct < 0.0f || humPct > 100.0f || tempC < 0.0f || tempC > 60.0f) {
+  if (humPct < 0.0f || humPct > 100.0f || tempC < -40.0f || tempC > 80.0f) {
     return false;
   }
   return true;
@@ -317,7 +344,7 @@ static void noteDhtFailure(bool announce) {
     lcdDirty = true;
   }
   if (announce && !dhtFailAnnounced) {
-    Serial.println(F("DHT11: cteni selhalo"));
+    Serial.println(F("DHT22: cteni selhalo"));
     dhtFailAnnounced = true;
   }
 }
@@ -339,7 +366,7 @@ static bool takeSample(bool writeLog, bool announceFailure) {
   RtcDateTime now = rtc.GetDateTime();
   lastSampleTime = now;
 
-  Serial.print(F("DHT11 "));
+  Serial.print(F("DHT22 "));
   Serial.print(tempC, 1);
   Serial.print(F(" C, "));
   Serial.print(humPct, 1);
@@ -470,7 +497,7 @@ static void drawLast() {
   if (!haveReading) {
     lcdLineF(0, F("POSLEDNI MERENI"));
     if (lastError == 1) {
-      lcdLineF(1, F("DHT11 chyba"));
+      lcdLineF(1, F("DHT22 chyba"));
     } else {
       lcdLineF(1, F("ceka se..."));
     }
@@ -706,7 +733,7 @@ void setup() {
   snprintf(bootLine, sizeof(bootLine), "LCD 0x%02X", lcdAddr);
   lcdLine(1, bootLine);
 
-  dht11.begin();
+  dht22.begin();
   rtc.Begin();
   rtc.SetIsWriteProtected(false);
   if (!rtc.GetIsRunning()) {
