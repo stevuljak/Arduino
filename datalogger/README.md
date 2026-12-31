@@ -108,6 +108,6 @@ Soubor se jen připojuje. 6 měsíců hodinových záznamů je zhruba 150–200 
 ## Co sketch hlídá
 
 - bez SD karty dál měří a ukazuje hodnoty, zápis se opakuje každých 30 s
-- chyba DHT22: na LCD `DHT22 chyba`, řádek se nezapíše
+- chyba DHT22 při startu nebo hodinovém měření: řádek se nezapíše a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Modré D11 může měřit hned, s odstupem 2,5 s.
 - neplatný čas: zápis počká, dokud čas nenastavíte
 - poslední zapsaná hodina je v EEPROM, aby restart ve stejné hodině nezdvojil automatický záznam

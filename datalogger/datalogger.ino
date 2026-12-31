@@ -47,6 +47,7 @@ static const unsigned long DEBOUNCE_MS = 35;
 static const unsigned long LONG_PRESS_MS = 900;
 static const unsigned long LCD_REFRESH_MS = 500;
 static const unsigned long DHT_MIN_INTERVAL_MS = 2500;
+static const unsigned long DHT_FAIL_RETRY_MS = 30000;
 static const unsigned long SD_RETRY_MS = 30000;
 
 enum Screen : uint8_t {
@@ -112,6 +113,9 @@ uint8_t lastError = 0;  // 0 ok, 1 dht, 2 sd, 3 clock
 
 unsigned long lastLcdMs = 0;
 unsigned long lastDhtMs = 0;
+unsigned long lastAutoDhtFailMs = 0;
+bool autoDhtWaiting = false;
+bool dhtFailAnnounced = false;
 unsigned long lastSdRetryMs = 0;
 unsigned long ledOffMs = 0;
 bool lcdDirty = true;
@@ -308,13 +312,23 @@ static bool readDht(float &tempC, float &humPct) {
   return readDhtOnce(tempC, humPct);
 }
 
-static bool takeSample(bool writeLog) {
+static void noteDhtFailure(bool announce) {
+  lastError = 1;
+  // Keep the last good temperature and humidity on the LCD.
+  if (!haveReading) {
+    lcdDirty = true;
+  }
+  if (announce && !dhtFailAnnounced) {
+    Serial.println(F("DHT22: cteni selhalo"));
+    dhtFailAnnounced = true;
+  }
+}
+
+static bool takeSample(bool writeLog, bool announceFailure) {
   float tempC = NAN;
   float humPct = NAN;
   if (!readDht(tempC, humPct)) {
-    lastError = 1;
-    lcdDirty = true;
-    Serial.println(F("DHT22: cteni selhalo"));
+    noteDhtFailure(announceFailure);
     return false;
   }
 
@@ -322,6 +336,7 @@ static bool takeSample(bool writeLog) {
   lastHum = humPct;
   haveReading = true;
   lastError = 0;
+  dhtFailAnnounced = false;
 
   RtcDateTime now = rtc.GetDateTime();
   lastSampleTime = now;
@@ -607,7 +622,18 @@ static void handleButtons() {
     if (screen == SCREEN_LAST) {
       lcdLineF(0, F("MERIM..."));
       lcdLineF(1, F(""));
-      takeSample(true);
+      dhtFailAnnounced = false;
+      if (!takeSample(true, true)) {
+        if (lastError == 1) {
+          autoDhtWaiting = true;
+          lastAutoDhtFailMs = millis();
+        }
+        if (haveReading) {
+          lcdDirty = true;
+        }
+      } else {
+        autoDhtWaiting = false;
+      }
     } else if (screen == SCREEN_STATUS) {
       lcdLineF(0, F("SD: zkousim"));
       lcdLineF(1, F(""));
@@ -632,9 +658,21 @@ static void maybeHourlySample() {
     lastError = 3;
     return;
   }
-  if (!alreadyLoggedThisHour(now)) {
-    takeSample(true);
+  if (alreadyLoggedThisHour(now)) {
+    autoDhtWaiting = false;
+    return;
   }
+  if (autoDhtWaiting && (millis() - lastAutoDhtFailMs) < DHT_FAIL_RETRY_MS) {
+    return;
+  }
+  if (!takeSample(true, true)) {
+    if (lastError == 1) {
+      autoDhtWaiting = true;
+      lastAutoDhtFailMs = millis();
+    }
+    return;
+  }
+  autoDhtWaiting = false;
 }
 
 void setup() {
@@ -688,7 +726,10 @@ void setup() {
 
   lastDhtMs = millis() - DHT_MIN_INTERVAL_MS;
   if (!haveReading) {
-    takeSample(false);
+    if (!takeSample(false, true)) {
+      autoDhtWaiting = true;
+      lastAutoDhtFailMs = millis();
+    }
   }
   lcdDirty = true;
 }
