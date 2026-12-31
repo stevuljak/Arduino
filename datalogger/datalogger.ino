@@ -2,8 +2,8 @@
   Arduino Nano — záznamník teploty a vlhkosti
 
   Hardware:
-    DHT22 na D5, DHT11 na D12, LCD 1602 I2C (PCF8574), SD SPI, DS1302,
-    tlačítka na D9 a D11. Obe cidla cte Adafruit DHT sensor library.
+    DHT11 na D12, LCD 1602 I2C (PCF8574), SD SPI, DS1302,
+    tlačítka na D9 a D11. DHT11 cte Adafruit DHT sensor library. D5 je volny.
 
   D11 je zároveň MOSI hardwarového SPI. Tlačítko na D11 proto zůstává
   a SD karta jede přes softwarové SPI na D6/D7/D8/D10.
@@ -27,7 +27,6 @@
 // --- piny ---
 static const uint8_t PIN_BTN_A = 9;    // dalsi obrazovka / +1 pri nastaveni casu
 static const uint8_t PIN_BTN_B = 11;   // akce / dalsi polozka pri nastaveni casu
-static const uint8_t PIN_DHT22 = 5;
 static const uint8_t PIN_DHT11 = 12;
 static const uint8_t PIN_RTC_DAT = 3;  // DS1302 DAT / IO
 static const uint8_t PIN_RTC_CLK = 2;  // DS1302 CLK / SCLK
@@ -79,7 +78,6 @@ struct Button {
   unsigned long pressedSinceMs;
 };
 
-DHT dht22(PIN_DHT22, DHT22);
 DHT dht11(PIN_DHT11, DHT11);
 ThreeWire rtcWire(PIN_RTC_DAT, PIN_RTC_CLK, PIN_RTC_RST);  // IO, SCLK, CE
 RtcDS1302<ThreeWire> rtc(rtcWire);
@@ -107,27 +105,18 @@ uint8_t setMinute = 0;
 
 bool sdOk = false;
 bool clockOk = false;
-bool haveDht22 = false;
-bool haveDht11 = false;
-float lastTemp22 = NAN;
-float lastHum22 = NAN;
-float lastTemp11 = NAN;
-float lastHum11 = NAN;
-bool needLog22 = true;
-bool needLog11 = true;
+bool haveReading = false;
+float lastTemp = NAN;
+float lastHum = NAN;
 RtcDateTime lastSampleTime(0);
 uint16_t recordCount = 0;
 uint8_t lastError = 0;  // 0 ok, 1 dht, 2 sd, 3 clock
 
 unsigned long lastLcdMs = 0;
-unsigned long lastDht22Ms = 0;
-unsigned long lastDht11Ms = 0;
+unsigned long lastDhtMs = 0;
 unsigned long lastAutoDhtFailMs = 0;
 bool autoDhtWaiting = false;
-bool dht22FailAnnounced = false;
-bool dht11FailAnnounced = false;
-uint8_t trackedHour = 255;
-uint8_t trackedDay = 0;
+bool dhtFailAnnounced = false;
 unsigned long lastSdRetryMs = 0;
 unsigned long ledOffMs = 0;
 bool lcdDirty = true;
@@ -269,19 +258,12 @@ static bool ensureLogHeader() {
     lastError = 2;
     return false;
   }
-  file.println(F("datetime,dht22_temperature_c,dht22_humidity_pct,dht11_temperature_c,dht11_humidity_pct"));
+  file.println(F("datetime,temperature_c,humidity_pct"));
   file.close();
   return true;
 }
 
-static void printCsvValue(File &file, bool present, float value) {
-  if (present) {
-    file.print(value, 1);
-  }
-}
-
-static bool appendLog(const RtcDateTime &dt, bool ok22, float temp22, float hum22,
-                      bool ok11, float temp11, float hum11) {
+static bool appendLog(const RtcDateTime &dt, float tempC, float humPct) {
   if (!ensureLogHeader()) {
     return false;
   }
@@ -295,125 +277,73 @@ static bool appendLog(const RtcDateTime &dt, bool ok22, float temp22, float hum2
   formatDateTime(dt, stamp, sizeof(stamp));
   file.print(stamp);
   file.print(',');
-  printCsvValue(file, ok22, temp22);
+  file.print(tempC, 1);
   file.print(',');
-  printCsvValue(file, ok22, hum22);
-  file.print(',');
-  printCsvValue(file, ok11, temp11);
-  file.print(',');
-  printCsvValue(file, ok11, hum11);
-  file.println();
+  file.println(humPct, 1);
   file.close();
   return true;
 }
 
-static void waitSensorGap(unsigned long &lastMs) {
-  unsigned long nowMs = millis();
-  if (lastMs != 0 && (nowMs - lastMs) < DHT_MIN_INTERVAL_MS) {
-    delay(DHT_MIN_INTERVAL_MS - (nowMs - lastMs));
-  }
-  lastMs = millis();
-}
-
-static bool readAdafruitDht(DHT &sensor, float &tempC, float &humPct, float minTemp,
-                            float maxTemp) {
+static bool readDhtOnce(float &tempC, float &humPct) {
   // Adafruit returns NAN when the read or checksum fails.
-  humPct = sensor.readHumidity();
-  tempC = sensor.readTemperature();
+  humPct = dht11.readHumidity();
+  tempC = dht11.readTemperature();
   if (isnan(humPct) || isnan(tempC)) {
     return false;
   }
-  if (humPct < 0.0f || humPct > 100.0f || tempC < minTemp || tempC > maxTemp) {
+  if (humPct < 0.0f || humPct > 100.0f || tempC < 0.0f || tempC > 60.0f) {
     return false;
   }
   return true;
 }
 
-static bool readDht22Once(float &tempC, float &humPct) {
-  return readAdafruitDht(dht22, tempC, humPct, -40.0f, 80.0f);
-}
-
-static bool readDht11Once(float &tempC, float &humPct) {
-  return readAdafruitDht(dht11, tempC, humPct, 0.0f, 60.0f);
-}
-
-static bool readDht22(float &tempC, float &humPct) {
-  waitSensorGap(lastDht22Ms);
-  if (readDht22Once(tempC, humPct)) {
+static bool readDht(float &tempC, float &humPct) {
+  unsigned long nowMs = millis();
+  if (lastDhtMs != 0 && (nowMs - lastDhtMs) < DHT_MIN_INTERVAL_MS) {
+    delay(DHT_MIN_INTERVAL_MS - (nowMs - lastDhtMs));
+  }
+  lastDhtMs = millis();
+  if (readDhtOnce(tempC, humPct)) {
     return true;
   }
-  waitSensorGap(lastDht22Ms);
-  return readDht22Once(tempC, humPct);
+  delay(DHT_MIN_INTERVAL_MS);
+  lastDhtMs = millis();
+  return readDhtOnce(tempC, humPct);
 }
 
-static bool readDht11(float &tempC, float &humPct) {
-  waitSensorGap(lastDht11Ms);
-  if (readDht11Once(tempC, humPct)) {
-    return true;
-  }
-  waitSensorGap(lastDht11Ms);
-  return readDht11Once(tempC, humPct);
-}
-
-static void noteSensorFailure(const __FlashStringHelper *label, bool &announced,
-                              bool announce) {
+static void noteDhtFailure(bool announce) {
   lastError = 1;
-  if (!haveDht22 && !haveDht11) {
+  if (!haveReading) {
     lcdDirty = true;
   }
-  if (announce && !announced) {
-    Serial.print(label);
-    Serial.println(F(": cteni selhalo"));
-    announced = true;
+  if (announce && !dhtFailAnnounced) {
+    Serial.println(F("DHT11: cteni selhalo"));
+    dhtFailAnnounced = true;
   }
 }
 
-static void printSensorLine(const __FlashStringHelper *label, float tempC, float humPct) {
-  Serial.print(label);
-  Serial.print(' ');
+static bool takeSample(bool writeLog, bool announceFailure) {
+  float tempC = NAN;
+  float humPct = NAN;
+  if (!readDht(tempC, humPct)) {
+    noteDhtFailure(announceFailure);
+    return false;
+  }
+
+  lastTemp = tempC;
+  lastHum = humPct;
+  haveReading = true;
+  lastError = 0;
+  dhtFailAnnounced = false;
+
+  RtcDateTime now = rtc.GetDateTime();
+  lastSampleTime = now;
+
+  Serial.print(F("DHT11 "));
   Serial.print(tempC, 1);
   Serial.print(F(" C, "));
   Serial.print(humPct, 1);
   Serial.println(F(" %"));
-}
-
-static bool takeSample(bool writeLog, bool announceFailure) {
-  float temp22 = NAN;
-  float hum22 = NAN;
-  float temp11 = NAN;
-  float hum11 = NAN;
-  bool ok22 = readDht22(temp22, hum22);
-  bool ok11 = readDht11(temp11, hum11);
-
-  if (ok22) {
-    lastTemp22 = temp22;
-    lastHum22 = hum22;
-    haveDht22 = true;
-    dht22FailAnnounced = false;
-    needLog22 = false;
-    printSensorLine(F("DHT22"), temp22, hum22);
-  } else {
-    noteSensorFailure(F("DHT22"), dht22FailAnnounced, announceFailure);
-  }
-
-  if (ok11) {
-    lastTemp11 = temp11;
-    lastHum11 = hum11;
-    haveDht11 = true;
-    dht11FailAnnounced = false;
-    needLog11 = false;
-    printSensorLine(F("DHT11"), temp11, hum11);
-  } else {
-    noteSensorFailure(F("DHT11"), dht11FailAnnounced, announceFailure);
-  }
-
-  if (!ok22 && !ok11) {
-    return false;
-  }
-
-  lastError = (ok22 && ok11) ? 0 : 1;
-  RtcDateTime now = rtc.GetDateTime();
-  lastSampleTime = now;
 
   if (writeLog) {
     if (!clockLooksSet(now)) {
@@ -423,7 +353,7 @@ static bool takeSample(bool writeLog, bool announceFailure) {
       Serial.println(F("RTC: nejdriv nastavte cas"));
       return false;
     }
-    if (!appendLog(now, ok22, temp22, hum22, ok11, temp11, hum11)) {
+    if (!appendLog(now, tempC, humPct)) {
       lcdDirty = true;
       Serial.println(F("SD: zapis selhal"));
       return false;
@@ -440,10 +370,6 @@ static bool takeSample(bool writeLog, bool announceFailure) {
 
   lcdDirty = true;
   return true;
-}
-
-static bool sensorsStillNeeded() {
-  return needLog22 || needLog11;
 }
 
 static void beginSetTime() {
@@ -538,33 +464,24 @@ static void drawSetTime() {
   lcdLine(1, line1);
 }
 
-static void formatSensorRow(char *out, size_t outSize, const char *tag, bool have,
-                            float tempC, float humPct) {
-  if (!have) {
-    snprintf(out, outSize, "%s --.-C --%%", tag);
-    return;
-  }
-  char tbuf[8];
-  char hbuf[8];
-  dtostrf(tempC, 0, 1, tbuf);
-  dtostrf(humPct, 0, 0, hbuf);
-  snprintf(out, outSize, "%s %sC %s%%", tag, tbuf, hbuf);
-}
-
 static void drawLast() {
   char line0[17];
   char line1[17];
-  if (!haveDht22 && !haveDht11) {
+  if (!haveReading) {
     lcdLineF(0, F("POSLEDNI MERENI"));
     if (lastError == 1) {
-      lcdLineF(1, F("cidla chyba"));
+      lcdLineF(1, F("DHT11 chyba"));
     } else {
       lcdLineF(1, F("ceka se..."));
     }
     return;
   }
-  formatSensorRow(line0, sizeof(line0), "22", haveDht22, lastTemp22, lastHum22);
-  formatSensorRow(line1, sizeof(line1), "11", haveDht11, lastTemp11, lastHum11);
+  char tbuf[8];
+  char hbuf[8];
+  dtostrf(lastTemp, 0, 1, tbuf);
+  dtostrf(lastHum, 0, 1, hbuf);
+  snprintf(line0, sizeof(line0), "T %s C", tbuf);
+  snprintf(line1, sizeof(line1), "H %s %%", hbuf);
   lcdLine(0, line0);
   lcdLine(1, line1);
 }
@@ -705,17 +622,15 @@ static void handleButtons() {
     if (screen == SCREEN_LAST) {
       lcdLineF(0, F("MERIM..."));
       lcdLineF(1, F(""));
-      dht22FailAnnounced = false;
-      dht11FailAnnounced = false;
+      dhtFailAnnounced = false;
       if (!takeSample(true, true)) {
-        autoDhtWaiting = true;
-        lastAutoDhtFailMs = millis();
-        if (haveDht22 || haveDht11) {
+        if (lastError == 1) {
+          autoDhtWaiting = true;
+          lastAutoDhtFailMs = millis();
+        }
+        if (haveReading) {
           lcdDirty = true;
         }
-      } else if (sensorsStillNeeded()) {
-        autoDhtWaiting = true;
-        lastAutoDhtFailMs = millis();
       } else {
         autoDhtWaiting = false;
       }
@@ -743,37 +658,18 @@ static void maybeHourlySample() {
     lastError = 3;
     return;
   }
-  if (trackedHour != now.Hour() || trackedDay != now.Day()) {
-    trackedHour = now.Hour();
-    trackedDay = now.Day();
-    if (alreadyLoggedThisHour(now)) {
-      needLog22 = false;
-      needLog11 = false;
-    } else {
-      needLog22 = true;
-      needLog11 = true;
-    }
-    autoDhtWaiting = false;
-  }
-
-  bool hourOpen = !alreadyLoggedThisHour(now);
-  if (!hourOpen && !sensorsStillNeeded()) {
+  if (alreadyLoggedThisHour(now)) {
     autoDhtWaiting = false;
     return;
   }
   if (autoDhtWaiting && (millis() - lastAutoDhtFailMs) < DHT_FAIL_RETRY_MS) {
     return;
   }
-
-  bool wantLog = hourOpen || sensorsStillNeeded();
-  if (!takeSample(wantLog, true)) {
-    autoDhtWaiting = true;
-    lastAutoDhtFailMs = millis();
-    return;
-  }
-  if (sensorsStillNeeded()) {
-    autoDhtWaiting = true;
-    lastAutoDhtFailMs = millis();
+  if (!takeSample(true, true)) {
+    if (lastError == 1) {
+      autoDhtWaiting = true;
+      lastAutoDhtFailMs = millis();
+    }
     return;
   }
   autoDhtWaiting = false;
@@ -810,7 +706,6 @@ void setup() {
   snprintf(bootLine, sizeof(bootLine), "LCD 0x%02X", lcdAddr);
   lcdLine(1, bootLine);
 
-  dht22.begin();
   dht11.begin();
   rtc.Begin();
   rtc.SetIsWriteProtected(false);
@@ -829,21 +724,8 @@ void setup() {
     ensureLogHeader();
   }
 
-  lastDht22Ms = millis() - DHT_MIN_INTERVAL_MS;
-  lastDht11Ms = millis() - DHT_MIN_INTERVAL_MS;
-  {
-    RtcDateTime bootNow = rtc.GetDateTime();
-    if (clockLooksSet(bootNow) && alreadyLoggedThisHour(bootNow)) {
-      needLog22 = false;
-      needLog11 = false;
-      trackedHour = bootNow.Hour();
-      trackedDay = bootNow.Day();
-    }
-  }
+  lastDhtMs = millis() - DHT_MIN_INTERVAL_MS;
   if (!takeSample(false, true)) {
-    autoDhtWaiting = true;
-    lastAutoDhtFailMs = millis();
-  } else if (needLog22 || needLog11) {
     autoDhtWaiting = true;
     lastAutoDhtFailMs = millis();
   }
