@@ -17,7 +17,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <EEPROM.h>
-#include <DHT.h>
+#include <Bonezegei_DHT22.h>
 #include <LiquidCrystal_I2C.h>
 #include <ThreeWire.h>
 #include <RtcDS1302.h>
@@ -76,7 +76,7 @@ struct Button {
   unsigned long pressedSinceMs;
 };
 
-DHT dht(PIN_DHT, DHT22);
+Bonezegei_DHT22 dht(PIN_DHT);
 ThreeWire rtcWire(PIN_RTC_DAT, PIN_RTC_CLK, PIN_RTC_RST);  // IO, SCLK, CE
 RtcDS1302<ThreeWire> rtc(rtcWire);
 
@@ -279,21 +279,33 @@ static bool appendLog(const RtcDateTime &dt, float tempC, float humPct) {
   return true;
 }
 
+static bool readDhtOnce(float &tempC, float &humPct) {
+  // Bonezegei_DHT22::getData() returns 0 on timeout or bad checksum.
+  // getTemperature()/getHumidity() keep the previous values, so a failed
+  // read must not be treated as a new sample.
+  if (!dht.getData()) {
+    return false;
+  }
+  humPct = dht.getHumidity();
+  tempC = dht.getTemperature();
+  if (humPct < 0.0f || humPct > 100.0f || tempC < -40.0f || tempC > 80.0f) {
+    return false;
+  }
+  return true;
+}
+
 static bool readDht(float &tempC, float &humPct) {
   unsigned long nowMs = millis();
   if (lastDhtMs != 0 && (nowMs - lastDhtMs) < DHT_MIN_INTERVAL_MS) {
     delay(DHT_MIN_INTERVAL_MS - (nowMs - lastDhtMs));
   }
   lastDhtMs = millis();
-  humPct = dht.readHumidity();
-  tempC = dht.readTemperature();
-  if (isnan(humPct) || isnan(tempC)) {
-    delay(DHT_MIN_INTERVAL_MS);
-    lastDhtMs = millis();
-    humPct = dht.readHumidity();
-    tempC = dht.readTemperature();
+  if (readDhtOnce(tempC, humPct)) {
+    return true;
   }
-  return !(isnan(humPct) || isnan(tempC));
+  delay(DHT_MIN_INTERVAL_MS);
+  lastDhtMs = millis();
+  return readDhtOnce(tempC, humPct);
 }
 
 static bool takeSample(bool writeLog) {

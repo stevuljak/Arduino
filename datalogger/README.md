@@ -6,12 +6,13 @@ Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
 ## Knihovny
 
+Sketch používá knihovnu **Bonezegei_DHT22** (`#include <Bonezegei_DHT22.h>`). Knihovna Adafruit DHT (`DHT.h`) k tomuto sketchi nepatří.
+
 V Arduino IDE: Správce knihoven, nainstalovat:
 
 | Knihovna | Autor / název ve správci |
 | --- | --- |
-| DHT sensor library | Adafruit |
-| Adafruit Unified Sensor | Adafruit |
+| Bonezegei_DHT22 | Bonezegei (Jofel Batutay) |
 | LiquidCrystal I2C | Frank de Brabander |
 | Rtc by Makuna | Makuna |
 | SdFat | Bill Greiman |
@@ -32,7 +33,7 @@ Příkazová řádka (`arduino-cli`):
 
 ```bash
 arduino-cli core install arduino:avr
-arduino-cli lib install "DHT sensor library" "Adafruit Unified Sensor" "LiquidCrystal I2C" "Rtc by Makuna" "SdFat"
+arduino-cli lib install "Bonezegei_DHT22" "LiquidCrystal I2C" "Rtc by Makuna" "SdFat"
 bash datalogger/enable_softspi.sh
 arduino-cli compile --fqbn arduino:avr:nano datalogger
 ```
