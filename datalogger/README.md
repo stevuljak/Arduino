@@ -73,7 +73,7 @@ Předpoklad zapojení: stisk spojí pin se zemí.
 
 Výchozí obrazovka:
 
-1. řádek — poslední teplota se symbolem stupně a vlhkost, například `23.5°C 45.2%`
+1. řádek — teplota, `°C`, šipka, vlhkost, `%` a šipka, například `23.5°C↑ 45.2%↓`. Šipka nahoru znamená nárůst proti předchozímu úspěšnému měření, šipka dolů pokles. Bez předchozího měření nebo při stejné hodnotě je místo šipky mezera. Řádek má nejvýš 16 znaků.
 2. řádek — aktuální datum a čas, například `31.12. 16:48:00`
 
 | Tlačítko | Krátký stisk | Dlouhý stisk (~1 s) |

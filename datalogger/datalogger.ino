@@ -16,6 +16,7 @@
 #define SPI_DRIVER_SELECT 2
 
 #include <Arduino.h>
+#include <math.h>
 #include <Wire.h>
 #include <EEPROM.h>
 #include <DHT.h>
@@ -109,6 +110,8 @@ bool clockOk = false;
 bool haveReading = false;
 float lastTemp = NAN;
 float lastHum = NAN;
+char tempTrend = ' ';
+char humTrend = ' ';
 RtcDateTime lastSampleTime(0);
 uint16_t recordCount = 0;
 uint8_t lastError = 0;  // 0 ok, 1 dht, 2 sd, 3 clock
@@ -359,6 +362,13 @@ static bool takeSample(bool writeLog, bool announceFailure) {
     return false;
   }
 
+  if (haveReading) {
+    tempTrend = trendMark(lastTemp, tempC);
+    humTrend = trendMark(lastHum, humPct);
+  } else {
+    tempTrend = ' ';
+    humTrend = ' ';
+  }
   lastTemp = tempC;
   lastHum = humPct;
   haveReading = true;
@@ -493,6 +503,19 @@ static void drawSetTime() {
   lcdLine(1, line1);
 }
 
+static char trendMark(float previous, float current) {
+  // Compare the one-decimal values shown on the LCD.
+  long prevTenths = lroundf(previous * 10.0f);
+  long nowTenths = lroundf(current * 10.0f);
+  if (nowTenths > prevTenths) {
+    return 1;  // custom up arrow
+  }
+  if (nowTenths < prevTenths) {
+    return 2;  // custom down arrow
+  }
+  return ' ';
+}
+
 static void drawLast() {
   char line0[17];
   char line1[17];
@@ -507,8 +530,9 @@ static void drawLast() {
     char hbuf[8];
     dtostrf(lastTemp, 0, 1, tbuf);
     dtostrf(lastHum, 0, 1, hbuf);
-    // HD44780 znak 0xDF je stupen. LiquidCrystal_I2C ho posle beze zmeny.
-    snprintf(line0, sizeof(line0), "%s%cC %s%%", tbuf, (char)0xDF, hbuf);
+    // HD44780 znak 0xDF je stupen. Sipky nahoru/dolu v ROM nejsou, jsou vlastni znaky 1 a 2.
+    snprintf(line0, sizeof(line0), "%s%cC%c %s%%%c", tbuf, (char)0xDF, tempTrend, hbuf,
+             humTrend);
     lcdLine(0, line0);
   }
 
@@ -702,6 +726,11 @@ void setup() {
   }
   lcd->init();
   lcd->backlight();
+  // Standard HD44780 ROM has no up/down arrows.
+  uint8_t arrowUp[8] = {0b00100, 0b01110, 0b10101, 0b00100, 0b00100, 0b00100, 0b00100, 0b00000};
+  uint8_t arrowDown[8] = {0b00100, 0b00100, 0b00100, 0b00100, 0b10101, 0b01110, 0b00100, 0b00000};
+  lcd->createChar(1, arrowUp);
+  lcd->createChar(2, arrowDown);
   lcdLineF(0, F("DATALOGGER"));
   char bootLine[17];
   snprintf(bootLine, sizeof(bootLine), "LCD 0x%02X", lcdAddr);
