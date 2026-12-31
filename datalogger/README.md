@@ -78,7 +78,7 @@ Výchozí obrazovka:
 
 | Tlačítko | Krátký stisk | Dlouhý stisk (~1 s) |
 | --- | --- | --- |
-| **červené D9** | na výchozí obrazovce nic | uloží nastavovaný čas |
+| **červené D9** | mimo nastavení času změří DHT22, obnoví LCD včetně šipek a při nastaveném čase připíše řádek do CSV; při nastavení času zvýší položku | uloží nastavovaný čas |
 | **modré D11** | na chvíli ukáže stav, pak se vrátí výchozí obrazovka | otevře nastavení času |
 
 Stav ukazuje SD OK/NE, RTC OK/NE, počet záznamů nebo chybu. Po asi 3 sekundách se LCD vrátí na výchozí obrazovku.
@@ -112,7 +112,7 @@ Existující soubor se stejnou třísloupcovou hlavičkou se nemaže ani nepřej
 
 Automatický zápis proběhne jednou v každé kalendářní hodině, jakmile logger hodinu uvidí a čas je platný. Po výpadku se doplní jeden záznam za aktuální hodinu; hodiny, kdy byl logger vypnutý, se zpětně nedopočítají.
 
-Zápis probíhá automaticky jednou za hodinu. Modré D11 už ruční měření nespouští.
+Zápis probíhá automaticky jednou za hodinu. Ruční měření spouští krátký stisk červeného D9 mimo nastavení času. Když čas není nastavený, měření se na LCD ukáže včetně šipek, ale na SD se nezapíše.
 
 Soubor se jen připojuje. 6 měsíců hodinových záznamů je zhruba 150–200 kB. Starší řádky sketch nemaže. Kartu vytahujte až po odpojení napájení, nebo aspoň mimo okamžik zápisu (vestavěná LED D13 při zápisu krátce blikne).
 

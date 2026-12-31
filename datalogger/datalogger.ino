@@ -26,7 +26,7 @@
 #include <SdFat.h>
 
 // --- piny ---
-static const uint8_t PIN_BTN_A = 9;    // dalsi obrazovka / +1 pri nastaveni casu
+static const uint8_t PIN_BTN_A = 9;    // rucni mereni / +1 pri nastaveni casu
 static const uint8_t PIN_BTN_B = 11;   // akce / dalsi polozka pri nastaveni casu
 static const uint8_t PIN_DHT22 = 5;
 static const uint8_t PIN_RTC_DAT = 3;  // DS1302 DAT / IO
@@ -669,6 +669,26 @@ static void handleButtons() {
   if (b == EV_SHORT) {
     screen = SCREEN_STATUS;
     statusUntilMs = millis() + STATUS_SHOW_MS;
+    lcdDirty = true;
+  }
+
+  if (a == EV_SHORT) {
+    screen = SCREEN_LAST;
+    statusUntilMs = 0;
+    lcdLineF(0, F("MERIM..."));
+    lcdLineF(1, F(""));
+    dhtFailAnnounced = false;
+    clockOk = clockLooksSet(rtc.GetDateTime());
+    // Reading and trend arrows update even when the clock is unset.
+    // takeSample writes the CSV row only when the clock is set.
+    if (!takeSample(clockOk, true)) {
+      if (lastError == 1) {
+        autoDhtWaiting = true;
+        lastAutoDhtFailMs = millis();
+      }
+    } else {
+      autoDhtWaiting = false;
+    }
     lcdDirty = true;
   }
 }
