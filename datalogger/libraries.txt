@@ -1,4 +1,5 @@
-Bonezegei_DHT22
+DHT sensor library
+Adafruit Unified Sensor
 LiquidCrystal I2C
 Rtc by Makuna
 SdFat

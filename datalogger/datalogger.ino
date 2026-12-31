@@ -3,7 +3,7 @@
 
   Hardware:
     DHT22 na D5, DHT11 na D12, LCD 1602 I2C (PCF8574), SD SPI, DS1302,
-    tlačítka na D9 a D11. DHT11 cte vestaveny ctec s timeoutem.
+    tlačítka na D9 a D11. Obe cidla cte Adafruit DHT sensor library.
 
   D11 je zároveň MOSI hardwarového SPI. Tlačítko na D11 proto zůstává
   a SD karta jede přes softwarové SPI na D6/D7/D8/D10.
@@ -18,7 +18,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <EEPROM.h>
-#include <Bonezegei_DHT22.h>
+#include <DHT.h>
 #include <LiquidCrystal_I2C.h>
 #include <ThreeWire.h>
 #include <RtcDS1302.h>
@@ -79,7 +79,8 @@ struct Button {
   unsigned long pressedSinceMs;
 };
 
-Bonezegei_DHT22 dht22(PIN_DHT22);
+DHT dht22(PIN_DHT22, DHT22);
+DHT dht11(PIN_DHT11, DHT11);
 ThreeWire rtcWire(PIN_RTC_DAT, PIN_RTC_CLK, PIN_RTC_RST);  // IO, SCLK, CE
 RtcDS1302<ThreeWire> rtc(rtcWire);
 
@@ -314,81 +315,26 @@ static void waitSensorGap(unsigned long &lastMs) {
   lastMs = millis();
 }
 
-static bool readDht22Once(float &tempC, float &humPct) {
-  // Bonezegei_DHT22::getData() returns 0 on timeout or bad checksum.
-  // getTemperature()/getHumidity() keep the previous values, so a failed
-  // read must not be treated as a new sample.
-  if (!dht22.getData()) {
+static bool readAdafruitDht(DHT &sensor, float &tempC, float &humPct, float minTemp,
+                            float maxTemp) {
+  // Adafruit returns NAN when the read or checksum fails.
+  humPct = sensor.readHumidity();
+  tempC = sensor.readTemperature();
+  if (isnan(humPct) || isnan(tempC)) {
     return false;
   }
-  humPct = dht22.getHumidity();
-  tempC = dht22.getTemperature();
-  if (humPct < 0.0f || humPct > 100.0f || tempC < -40.0f || tempC > 80.0f) {
+  if (humPct < 0.0f || humPct > 100.0f || tempC < minTemp || tempC > maxTemp) {
     return false;
   }
   return true;
 }
 
-static bool waitPinLevel(uint8_t pin, uint8_t level, uint16_t timeoutUs) {
-  uint32_t start = micros();
-  while (digitalRead(pin) != level) {
-    if ((uint16_t)(micros() - start) > timeoutUs) {
-      return false;
-    }
-  }
-  return true;
+static bool readDht22Once(float &tempC, float &humPct) {
+  return readAdafruitDht(dht22, tempC, humPct, -40.0f, 80.0f);
 }
 
 static bool readDht11Once(float &tempC, float &humPct) {
-  // DHT11 frame: humidity integer, humidity decimal, temperature integer,
-  // temperature decimal, checksum. Timeouts keep a missing sensor from
-  // blocking the logger.
-  uint8_t data[5] = {0, 0, 0, 0, 0};
-
-  pinMode(PIN_DHT11, OUTPUT);
-  digitalWrite(PIN_DHT11, LOW);
-  delay(20);
-  pinMode(PIN_DHT11, INPUT_PULLUP);
-  delayMicroseconds(40);
-
-  noInterrupts();
-  bool ok = waitPinLevel(PIN_DHT11, LOW, 200) && waitPinLevel(PIN_DHT11, HIGH, 200) &&
-            waitPinLevel(PIN_DHT11, LOW, 200);
-  for (uint8_t i = 0; ok && i < 40; i++) {
-    if (!waitPinLevel(PIN_DHT11, HIGH, 200)) {
-      ok = false;
-      break;
-    }
-    uint32_t highStart = micros();
-    if (!waitPinLevel(PIN_DHT11, LOW, 200)) {
-      ok = false;
-      break;
-    }
-    uint16_t highUs = (uint16_t)(micros() - highStart);
-    data[i / 8] <<= 1;
-    if (highUs > 40) {
-      data[i / 8] |= 1;
-    }
-  }
-  interrupts();
-
-  if (!ok) {
-    return false;
-  }
-  uint8_t checksum = (uint8_t)(data[0] + data[1] + data[2] + data[3]);
-  if (checksum != data[4]) {
-    return false;
-  }
-
-  humPct = (float)data[0] + ((float)data[1] / 10.0f);
-  tempC = (float)data[2] + ((float)(data[3] & 0x7F) / 10.0f);
-  if (data[3] & 0x80) {
-    tempC = -tempC;
-  }
-  if (humPct < 0.0f || humPct > 100.0f || tempC < 0.0f || tempC > 60.0f) {
-    return false;
-  }
-  return true;
+  return readAdafruitDht(dht11, tempC, humPct, 0.0f, 60.0f);
 }
 
 static bool readDht22(float &tempC, float &humPct) {
@@ -865,7 +811,7 @@ void setup() {
   lcdLine(1, bootLine);
 
   dht22.begin();
-  pinMode(PIN_DHT11, INPUT_PULLUP);
+  dht11.begin();
   rtc.Begin();
   rtc.SetIsWriteProtected(false);
   if (!rtc.GetIsRunning()) {

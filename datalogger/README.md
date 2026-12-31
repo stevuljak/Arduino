@@ -6,13 +6,18 @@ Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
 ## Knihovny
 
-DHT22 čte knihovna **Bonezegei_DHT22** (`#include <Bonezegei_DHT22.h>`). DHT11 tato knihovna nečte. DHT11 čte krátký čteč přímo ve sketchi, s kontrolou checksumu a timeoutem. Knihovna Adafruit DHT (`DHT.h`) ani Bonezegei_DHT11 k tomuto sketchi nepatří.
+Obě čidla čte knihovna **DHT sensor library** od Adafruit (`#include <DHT.h>`). K ní je nutná i **Adafruit Unified Sensor**. Bonezegei_DHT22 k tomuto sketchi nepatří.
+
+Nainstalujte přesně tyto dvě knihovny:
+- **DHT sensor library** od Adafruit
+- **Adafruit Unified Sensor**
 
 V Arduino IDE: Správce knihoven, nainstalovat:
 
 | Knihovna | Autor / název ve správci |
 | --- | --- |
-| Bonezegei_DHT22 | Bonezegei (Jofel Batutay) |
+| DHT sensor library | Adafruit |
+| Adafruit Unified Sensor | Adafruit |
 | LiquidCrystal I2C | Frank de Brabander |
 | Rtc by Makuna | Makuna |
 | SdFat | Bill Greiman |
@@ -33,7 +38,7 @@ Příkazová řádka (`arduino-cli`):
 
 ```bash
 arduino-cli core install arduino:avr
-arduino-cli lib install "Bonezegei_DHT22" "LiquidCrystal I2C" "Rtc by Makuna" "SdFat"
+arduino-cli lib install "DHT sensor library" "Adafruit Unified Sensor" "LiquidCrystal I2C" "Rtc by Makuna" "SdFat"
 bash datalogger/enable_softspi.sh
 arduino-cli compile --fqbn arduino:avr:nano datalogger
 ```
