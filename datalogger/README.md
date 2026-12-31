@@ -1,6 +1,6 @@
 # Arduino Nano — záznamník teploty a vlhkosti
 
-Měří DHT22 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Dvě tlačítka jsou na D9 a D11.
+Měří DHT22 **jednou za hodinu**, ukládá CSV na SD kartu a na LCD 1602 ukazuje poslední měření, stav a čas. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Dvě tlačítka: červené D9 a modré D11.
 
 Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
@@ -19,7 +19,7 @@ V Arduino IDE: Správce knihoven, nainstalovat:
 
 Deska: **Arduino Nano**, procesor ATmega328P. U starších klonů zvolte bootloader **ATmega328P (Old Bootloader)**.
 
-Tlačítko je na **D11**, což je zároveň MOSI hardwarového SPI. SD proto používá softwarové SPI. Knihovna SdFat to musí vědět ve všech svých souborech, ne jen ve sketchi.
+Modré tlačítko je na **D11**, což je zároveň MOSI hardwarového SPI. SD proto používá softwarové SPI. Knihovna SdFat to musí vědět ve všech svých souborech, ne jen ve sketchi.
 
 Po instalaci SdFat jednou spusťte:
 
@@ -68,21 +68,21 @@ Předpoklad zapojení: stisk spojí pin se zemí.
 
 | Tlačítko | Krátký stisk | Dlouhý stisk (~1 s) |
 | --- | --- | --- |
-| **D9** | další obrazovka: poslední měření → stav → čas | otevře nastavení času |
-| **D11** | podle obrazovky (níže) | otevře nastavení času |
+| **červené D9** | další obrazovka: poslední měření → stav → čas | otevře nastavení času |
+| **modré D11** | podle obrazovky (níže) | otevře nastavení času |
 
 Obrazovky:
 
-1. **Poslední měření** — teplota a vlhkost. D11 změří a zapíše hned.
-2. **Stav** — SD OK/NE, RTC OK/NE, počet záznamů nebo chyba. D11 znovu připojí SD kartu.
-3. **Čas** — datum a čas z DS1302. D11 otevře nastavení času.
+1. **Poslední měření** — teplota a vlhkost. Modré D11 změří a zapíše hned.
+2. **Stav** — SD OK/NE, RTC OK/NE, počet záznamů nebo chyba. Modré D11 znovu připojí SD kartu.
+3. **Čas** — datum a čas z DS1302. Modré D11 otevře nastavení času.
 
 ### Nastavení času
 
-1. Dlouze stiskněte D9 nebo D11, nebo na obrazovce času krátce D11.
-2. D9 zvyšuje právě upravovanou položku (rok → měsíc → den → hodina → minuta).
-3. D11 přejde na další položku. Po minutě D11 čas uloží do DS1302 (sekundy se nastaví na 0).
-4. Dlouhý stisk D9 nebo D11 nastavení zruší bez uložení.
+1. Dlouze stiskněte červené D9 nebo modré D11, nebo na obrazovce času krátce modré D11.
+2. Červené D9 zvyšuje právě upravovanou položku (rok → měsíc → den → hodina → minuta).
+3. Modré D11 přejde na další položku. Po minutě modré D11 čas uloží do DS1302 (sekundy se nastaví na 0).
+4. Dlouhý stisk červeného D9 nebo modrého D11 nastavení zruší bez uložení.
 
 Čas držte v DS1302, ideálně se záložní baterií.
 
@@ -101,7 +101,7 @@ datetime,temperature_c,humidity_pct
 
 Automatický zápis proběhne jednou v každé kalendářní hodině, jakmile logger hodinu uvidí a čas je platný. Po výpadku se doplní jeden záznam za aktuální hodinu; hodiny, kdy byl logger vypnutý, se zpětně nedopočítají.
 
-Ruční měření tlačítkem D11 zapíše další řádek i mimo celou hodinu.
+Ruční měření modrým tlačítkem D11 zapíše další řádek i mimo celou hodinu.
 
 Soubor se jen připojuje. 6 měsíců hodinových záznamů je zhruba 150–200 kB. Starší řádky sketch nemaže. Kartu vytahujte až po odpojení napájení, nebo aspoň mimo okamžik zápisu (vestavěná LED D13 při zápisu krátce blikne).
 

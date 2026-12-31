@@ -2,7 +2,7 @@
 
 Společná zem (GND) musí být propojená u všech modulů. Napájení desky: USB, nebo 5V pin, případně VIN 7–12 V.
 
-**Důležité:** tlačítka už jsou na **D9** a **D11**. Pin **D11** je na Nanu zároveň MOSI hardwarového SPI, proto SD modul **není** na D11–D13. SD jede přes softwarové SPI na pinech níže. Tlačítka nepřepojujte.
+**Důležité:** tlačítka už jsou zapojená: červené D9 a modré D11. Pin **D11** (modré tlačítko) je na Nanu zároveň MOSI hardwarového SPI, proto SD modul **není** na D11–D13. SD jede přes softwarové SPI na pinech níže. Červené D9 ani modré D11 nepřepojujte.
 
 ## Přehled pinů
 
@@ -26,17 +26,20 @@ Společná zem (GND) musí být propojená u všech modulů. Napájení desky: U
 | SD SPI | SCK (CLK) | D6 | |
 | SD SPI | MOSI (DI) | D8 | |
 | SD SPI | MISO (DO) | D7 | |
-| Tlačítko A | jeden kontakt | D9 | druhý kontakt na GND |
-| Tlačítko B | jeden kontakt | D11 | druhý kontakt na GND |
+| Červené tlačítko | jeden kontakt | D9 | druhý kontakt na GND |
+| Modré tlačítko | jeden kontakt | D11 | druhý kontakt na GND |
 | Nano | LED | D13 | vestavěná LED, krátce blikne po zápisu |
 
 Nepoužité piny: D0, D1 (sériová linka USB), D12, A0–A3, A6, A7.
 
 ## Tlačítka
 
-Předpoklad: tlačítko spojuje pin se **zemí**. Sketch zapíná vnitřní pull-up (`INPUT_PULLUP`), externí rezistor není potřeba.
+- červené D9 — další obrazovka, v nastavení času zvyšuje hodnotu
+- modré D11 — akce podle obrazovky, v nastavení času další položka
 
-Když jsou tlačítka zapojená proti **5 V** (stisk = HIGH), UI nebude fungovat. Pak je potřeba změnit zapojení na GND, nebo v kódu obrátit logiku.
+Předpoklad: červené D9 i modré D11 spojují pin se **zemí**. Sketch zapíná vnitřní pull-up (`INPUT_PULLUP`), externí rezistor není potřeba.
+
+Když je červené D9 nebo modré D11 zapojené proti **5 V** (stisk = HIGH), UI nebude fungovat. Pak je potřeba změnit zapojení na GND, nebo v kódu obrátit logiku.
 
 ## LCD 1602 s I2C převodníkem
 
