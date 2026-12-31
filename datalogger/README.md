@@ -73,8 +73,8 @@ Předpoklad zapojení: stisk spojí pin se zemí.
 
 Výchozí obrazovka:
 
-1. řádek — poslední teplota a vlhkost, obojí na jedno desetinné místo
-2. řádek — aktuální datum a čas
+1. řádek — poslední teplota se symbolem stupně a vlhkost, například `23.5°C 45.2%`
+2. řádek — aktuální datum a čas, například `31.12. 16:48:00`
 
 | Tlačítko | Krátký stisk | Dlouhý stisk (~1 s) |
 | --- | --- | --- |

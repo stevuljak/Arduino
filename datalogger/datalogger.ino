@@ -507,7 +507,8 @@ static void drawLast() {
     char hbuf[8];
     dtostrf(lastTemp, 0, 1, tbuf);
     dtostrf(lastHum, 0, 1, hbuf);
-    snprintf(line0, sizeof(line0), "%sC %s%%", tbuf, hbuf);
+    // HD44780 znak 0xDF je stupen. LiquidCrystal_I2C ho posle beze zmeny.
+    snprintf(line0, sizeof(line0), "%s%cC %s%%", tbuf, (char)0xDF, hbuf);
     lcdLine(0, line0);
   }
 
