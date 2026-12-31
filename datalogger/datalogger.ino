@@ -50,6 +50,7 @@ static const unsigned long LCD_REFRESH_MS = 500;
 static const unsigned long DHT_MIN_INTERVAL_MS = 2500;
 static const unsigned long DHT_FAIL_RETRY_MS = 30000;
 static const unsigned long SD_RETRY_MS = 30000;
+static const unsigned long STATUS_SHOW_MS = 3000;
 
 enum Screen : uint8_t {
   SCREEN_LAST = 0,
@@ -118,6 +119,7 @@ unsigned long lastAutoDhtFailMs = 0;
 bool autoDhtWaiting = false;
 bool dhtFailAnnounced = false;
 bool csvRenameAnnounced = false;
+unsigned long statusUntilMs = 0;
 unsigned long lastSdRetryMs = 0;
 unsigned long ledOffMs = 0;
 bool lcdDirty = true;
@@ -495,21 +497,27 @@ static void drawLast() {
   char line0[17];
   char line1[17];
   if (!haveReading) {
-    lcdLineF(0, F("POSLEDNI MERENI"));
     if (lastError == 1) {
-      lcdLineF(1, F("DHT22 chyba"));
+      lcdLineF(0, F("DHT22 chyba"));
     } else {
-      lcdLineF(1, F("ceka se..."));
+      lcdLineF(0, F("ceka se..."));
     }
+  } else {
+    char tbuf[8];
+    char hbuf[8];
+    dtostrf(lastTemp, 0, 1, tbuf);
+    dtostrf(lastHum, 0, 1, hbuf);
+    snprintf(line0, sizeof(line0), "%sC %s%%", tbuf, hbuf);
+    lcdLine(0, line0);
+  }
+
+  RtcDateTime now = rtc.GetDateTime();
+  if (!clockLooksSet(now)) {
+    lcdLineF(1, F("nastav cas"));
     return;
   }
-  char tbuf[8];
-  char hbuf[8];
-  dtostrf(lastTemp, 0, 1, tbuf);
-  dtostrf(lastHum, 0, 1, hbuf);
-  snprintf(line0, sizeof(line0), "T %s C", tbuf);
-  snprintf(line1, sizeof(line1), "H %s %%", hbuf);
-  lcdLine(0, line0);
+  snprintf(line1, sizeof(line1), "%02u.%02u. %02u:%02u:%02u", now.Day(), now.Month(),
+           now.Hour(), now.Minute(), now.Second());
   lcdLine(1, line1);
 }
 
@@ -556,17 +564,19 @@ static void refreshLcd(bool force) {
     drawSetTime();
     return;
   }
+  if (screen == SCREEN_STATUS && statusUntilMs != 0 &&
+      (long)(millis() - statusUntilMs) >= 0) {
+    screen = SCREEN_LAST;
+    statusUntilMs = 0;
+  }
+
   switch (screen) {
-    case SCREEN_LAST:
-      drawLast();
-      break;
     case SCREEN_STATUS:
       drawStatus();
       break;
-    case SCREEN_CLOCK:
-      drawClock();
-      break;
+    case SCREEN_LAST:
     default:
+      drawLast();
       break;
   }
 }
@@ -617,26 +627,12 @@ static void handleButtons() {
       incrementSetField();
     }
     if (b == EV_SHORT) {
-      if (setField + 1 >= SET_FIELD_COUNT) {
-        saveSetTime();
-      } else {
-        setField = (SetField)(setField + 1);
-        lcdDirty = true;
-      }
-    }
-    if (b == EV_LONG || a == EV_LONG) {
-      settingTime = false;
+      setField = (SetField)((setField + 1) % SET_FIELD_COUNT);
       lcdDirty = true;
     }
-    return;
-  }
-
-  if (a == EV_SHORT) {
-    screen = (Screen)((screen + 1) % SCREEN_COUNT);
-    lcdDirty = true;
-  }
-  if (a == EV_LONG) {
-    beginSetTime();
+    if (a == EV_LONG) {
+      saveSetTime();
+    }
     return;
   }
 
@@ -646,32 +642,9 @@ static void handleButtons() {
   }
 
   if (b == EV_SHORT) {
-    if (screen == SCREEN_LAST) {
-      lcdLineF(0, F("MERIM..."));
-      lcdLineF(1, F(""));
-      dhtFailAnnounced = false;
-      if (!takeSample(true, true)) {
-        if (lastError == 1) {
-          autoDhtWaiting = true;
-          lastAutoDhtFailMs = millis();
-        }
-        if (haveReading) {
-          lcdDirty = true;
-        }
-      } else {
-        autoDhtWaiting = false;
-      }
-    } else if (screen == SCREEN_STATUS) {
-      lcdLineF(0, F("SD: zkousim"));
-      lcdLineF(1, F(""));
-      mountSd();
-      if (sdOk) {
-        ensureLogHeader();
-      }
-      lcdDirty = true;
-    } else if (screen == SCREEN_CLOCK) {
-      beginSetTime();
-    }
+    screen = SCREEN_STATUS;
+    statusUntilMs = millis() + STATUS_SHOW_MS;
+    lcdDirty = true;
   }
 }
 

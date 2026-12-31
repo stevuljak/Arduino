@@ -63,7 +63,7 @@ arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old datalogger
 1. Zapojte moduly podle WIRING.md. Data DHT22 patří na D5, pin D12 nechte volný. Vložte SD kartu FAT16/FAT32. Pokud už existuje `HUMILOG.CSV` s hlavičkou `datetime,temperature_c,humidity_pct`, logger do něj jen připisuje. Přejmenování není potřeba. Pokud na kartě zůstal pětisloupcový soubor z verze se dvěma čidly, přejmenujte ho. Do takového souboru se třísloupcové řádky nepřipisují.
 2. Nahrajte sketch.
 3. Na LCD se ukáže `DATALOGGER` a adresa LCD (`0x27` nebo `0x3F`).
-4. Když čas není nastavený, na obrazovce stavu je `nastav cas`. Bez platného času se na SD nic nezapisuje.
+4. Výchozí obrazovka ukazuje poslední měření a aktuální datum s časem. Když čas není nastavený, na druhém řádku je `nastav cas`. Bez platného času se na SD nic nezapisuje.
 
 Sériový monitor: 9600 baudů. Každé měření a zápis se vypíše.
 
@@ -71,23 +71,27 @@ Sériový monitor: 9600 baudů. Každé měření a zápis se vypíše.
 
 Předpoklad zapojení: stisk spojí pin se zemí.
 
+Výchozí obrazovka:
+
+1. řádek — poslední teplota a vlhkost, obojí na jedno desetinné místo
+2. řádek — aktuální datum a čas
+
 | Tlačítko | Krátký stisk | Dlouhý stisk (~1 s) |
 | --- | --- | --- |
-| **červené D9** | další obrazovka: poslední měření → stav → čas | otevře nastavení času |
-| **modré D11** | podle obrazovky (níže) | otevře nastavení času |
+| **červené D9** | na výchozí obrazovce nic | uloží nastavovaný čas |
+| **modré D11** | na chvíli ukáže stav, pak se vrátí výchozí obrazovka | otevře nastavení času |
 
-Obrazovky:
-
-1. **Poslední měření** — teplota a vlhkost z DHT22, obojí na jedno desetinné místo. Modré D11 změří a zapíše hned.
-2. **Stav** — SD OK/NE, RTC OK/NE, počet záznamů nebo chyba. Modré D11 znovu připojí SD kartu.
-3. **Čas** — datum a čas z DS1302. Modré D11 otevře nastavení času.
+Stav ukazuje SD OK/NE, RTC OK/NE, počet záznamů nebo chybu. Po asi 3 sekundách se LCD vrátí na výchozí obrazovku.
 
 ### Nastavení času
 
-1. Dlouze stiskněte červené D9 nebo modré D11, nebo na obrazovce času krátce modré D11.
-2. Červené D9 zvyšuje právě upravovanou položku (rok → měsíc → den → hodina → minuta).
-3. Modré D11 přejde na další položku. Po minutě modré D11 čas uloží do DS1302 (sekundy se nastaví na 0).
-4. Dlouhý stisk červeného D9 nebo modrého D11 nastavení zruší bez uložení.
+1. Dlouze stiskněte modré D11.
+2. Krátké červené D9 zvyšuje právě upravovanou položku.
+3. Krátké modré D11 přejde na další položku: rok → měsíc → den → hodina → minuta → znovu rok.
+4. Dlouhé červené D9 čas uloží do DS1302. Sekundy se nastaví na 0.
+5. Dlouhé červené D9 nastavení neruší. Uloží čas.
+
+Čas držte v DS1302, ideálně se záložní baterií.
 
 Čas držte v DS1302, ideálně se záložní baterií.
 
@@ -108,13 +112,13 @@ Existující soubor se stejnou třísloupcovou hlavičkou se nemaže ani nepřej
 
 Automatický zápis proběhne jednou v každé kalendářní hodině, jakmile logger hodinu uvidí a čas je platný. Po výpadku se doplní jeden záznam za aktuální hodinu; hodiny, kdy byl logger vypnutý, se zpětně nedopočítají.
 
-Ruční měření modrým tlačítkem D11 zapíše další řádek i mimo celou hodinu.
+Zápis probíhá automaticky jednou za hodinu. Modré D11 už ruční měření nespouští.
 
 Soubor se jen připojuje. 6 měsíců hodinových záznamů je zhruba 150–200 kB. Starší řádky sketch nemaže. Kartu vytahujte až po odpojení napájení, nebo aspoň mimo okamžik zápisu (vestavěná LED D13 při zápisu krátce blikne).
 
 ## Co sketch hlídá
 
 - bez SD karty dál měří a ukazuje hodnoty, zápis se opakuje každých 30 s
-- chyba DHT22 při startu nebo hodinovém měření: řádek se nezapíše a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Modré D11 může měřit hned, s odstupem 2,5 s.
+- chyba DHT22 při startu nebo hodinovém měření: řádek se nezapíše a další automatický pokus je až asi za 30 s. Na LCD zůstane poslední úspěšné měření. Na sériové lince se vypíše nejvýš jedna chyba, potom úspěšné měření. Čtení čidla má odstup 2,5 s.
 - neplatný čas: zápis počká, dokud čas nenastavíte
 - poslední zapsaná hodina je v EEPROM, aby restart ve stejné hodině nezdvojil automatický záznam
