@@ -50,6 +50,8 @@ static const unsigned long LONG_PRESS_MS = 900;
 static const unsigned long LCD_REFRESH_MS = 500;
 static const unsigned long DHT_MIN_INTERVAL_MS = 2500;
 static const unsigned long DHT_FAIL_RETRY_MS = 30000;
+static const float TEMP_OFFSET_C = -1.3f;
+static const float HUM_OFFSET_PCT = 2.0f;
 static const unsigned long SAMPLE_INTERVAL_MS = 5UL * 60UL * 1000UL;
 static const uint8_t TREND_WINDOW = 4;
 static const unsigned long SD_RETRY_MS = 30000;
@@ -359,6 +361,15 @@ static bool readDhtOnce(float &tempC, float &humPct) {
   }
   if (humPct < 0.0f || humPct > 100.0f || tempC < -40.0f || tempC > 80.0f) {
     return false;
+  }
+  // Apply calibration once, after a successful raw read.
+  tempC += TEMP_OFFSET_C;
+  humPct += HUM_OFFSET_PCT;
+  if (humPct < 0.0f) {
+    humPct = 0.0f;
+  }
+  if (humPct > 100.0f) {
+    humPct = 100.0f;
   }
   return true;
 }
