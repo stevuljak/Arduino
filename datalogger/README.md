@@ -1,6 +1,6 @@
 # Arduino Nano — záznamník teploty a vlhkosti
 
-Měří DHT22 **každých 5 minut**, do CSV ukládá **hodinový průměr** a na LCD 1602 ukazuje poslední měření, stav a čas. Po každém úspěšném čtení se teplota sníží o **0.8 °C** a vlhkost sníží o **1.8 procentního bodu**. Vlhkost se potom ořízne na rozsah 0 až 100. LCD, šipky, hodinový průměr, sériový monitor i CSV používají už tyto kalibrované hodnoty. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT22 jsou na **D5**. Pin **D12** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
+Měří DHT22 **každých 5 minut**, do CSV ukládá **hodinový průměr** a na LCD 1602 ukazuje poslední měření, stav a čas. Po každém úspěšném čtení se teplota sníží o **1.0 °C** a vlhkost sníží o **1.0 procentního bodu**. Vlhkost se potom ořízne na rozsah 0 až 100. LCD, šipky, hodinový průměr, sériový monitor i CSV používají už tyto kalibrované hodnoty. Počítá se s až **6 měsíci** provozu (asi 4400 záznamů). Data DHT22 jsou na **D5**. Pin **D12** zůstává volný. Dvě tlačítka: červené D9 a modré D11.
 
 Zapojení je v [WIRING.md](WIRING.md). Sketch: [datalogger.ino](datalogger.ino).
 
@@ -105,8 +105,8 @@ datetime,temperature_c,humidity_pct
 ```
 
 - `datetime` — začátek průměrované hodiny, `RRRR-MM-DD HH:00:00`. Řádek se zapíše až po skončení této hodiny, ale čas v souboru je hodina, ze které se průměr počítal, ne čas zápisu.
-- `temperature_c` — průměr úspěšných pětiminutových měření teploty v té hodině po odečtení 0.8 °C, jedno desetinné místo
-- `humidity_pct` — průměr úspěšných pětiminutových měření vlhkosti v té hodině po odečtení 1.8 procentního bodu a oříznutí na 0 až 100, jedno desetinné místo
+- `temperature_c` — průměr úspěšných pětiminutových měření teploty v té hodině po odečtení 1.0 °C, jedno desetinné místo
+- `humidity_pct` — průměr úspěšných pětiminutových měření vlhkosti v té hodině po odečtení 1.0 procentního bodu a oříznutí na 0 až 100, jedno desetinné místo
 
 Existující soubor se stejnou třísloupcovou hlavičkou se nemaže ani nepřejmenovává. Nové řádky se připíšou na konec. Pětisloupcový soubor z verze se dvěma čidly logger nepřepisuje: přejmenujte ho, aby vznikl nový `HUMILOG.CSV`.
 
